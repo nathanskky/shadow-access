@@ -1,193 +1,32 @@
 # guild/access
 
-IU Login (OIDC) authentication service and middleware for PHP.
+IU Login sign-in for PHP apps. It provides an OpenID Connect (OIDC) authentication service and a PSR-15
+middleware, and does nothing else: group lookups and authorization belong to other packages.
 
-This package does OIDC authentication and nothing else. Group membership and
-authorization are the concern of separate, single-purpose packages (group lookups
-live in `guild/grouper`).
+In a Guild app, [guild/framework](https://github.com/nathanskky/guild-framework) sets up guild/access
+for you.
 
-IU external (Guest) account functionality is planned for a future release.
+## Install
 
-## Requirements
+guild/access requires PHP 8.2 to 8.5, and an OIDC client registered with IU Login.
 
-- PHP `>=8.2 <8.6`
-- A registered OIDC client (id + secret) with a redirect URI for your app.
-
-## Installation
-
-Add the repository, then require the package:
+Add this package's VCS repository to `repositories` in your app's `composer.json`:
 
 ```json
-{
-    "repositories": [
-        {
-            "type": "vcs",
-            "url": "https://github.com/nathanskky/guild-access.git"
-        }
-    ]
-}
+{ "type": "vcs", "url": "https://github.com/nathanskky/guild-access.git" }
 ```
+
+Then install it:
 
 ```bash
 composer require guild/access:^1.0
 ```
 
-## Configuration
+## Start here
 
-Construct an `OidcConfiguration` with named arguments:
+[Sign in with the middleware](docs/guides/sign-in-with-middleware.md) shows you how to require IU Login
+sign-in on routes in a PSR-15 app.
 
-```php
-use Guild\Access\Authentication\OIDC\OidcConfiguration;
+## All docs
 
-$config = new OidcConfiguration(
-    providerUrl:  $_ENV['OIDC_ISSUER'], // e.g. 'https://idp.login.iu.edu'
-    clientId:     $_ENV['OIDC_CLIENT_ID'],
-    clientSecret: $_ENV['OIDC_CLIENT_SECRET'],
-    redirectUri:  $_ENV['OIDC_REDIRECT_URI'], // e.g. 'https://your-app.webapps.iu.edu/signin-oidc'
-    scopes:       ['profile', 'email'],
-);
-```
-
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `providerUrl` | `string` | *(required)* | Base URL of the OIDC provider. |
-| `clientId` | `string` | *(required)* | Your client id. |
-| `clientSecret` | `string` | *(required)* | Your client secret. |
-| `redirectUri` | `string` | `''` | Registered redirect URI; must be an `https` URL when set. Empty = auto-derived from the request. |
-| `scopes` | `string[]` | `[]` | Extra scopes; `openid` is always included. |
-| `codeChallengeMethod` | `string` | `'S256'` | PKCE method: `'S256'`, `'plain'`, or `''` to disable. |
-| `defaultReturnUrl` | `string` | `'/'` | Fallback landing after login or logout when no usable local target exists. Must be a local path beginning with `/`. |
-
-Invalid configuration throws `OidcConfigurationException`.
-
-### Redirects
-
-Redirect targets this library emits (post-login landing, post-logout landing) are
-**local-only**, to prevent open redirects:
-
-- **Relative paths** (`/dashboard`) are allowed.
-- **Anything else** — absolute URLs, protocol-relative (`//host`), backslash tricks — is
-  ignored and falls back to `defaultReturnUrl` (a rejected logout target is logged as a
-  warning if a logger is set).
-- RP-initiated logout does **not** send a `post_logout_redirect_uri` (that would have to be
-  absolute), so after the IdP logs the user out they land on the IdP's own logout page. When
-  there is no IdP session to end, logout redirects to the local target (or `defaultReturnUrl`).
-
-## Usage
-
-### PSR-15 middleware
-
-```php
-use Guild\Access\Authentication\OIDC\OidcAuthenticationMiddleware;
-
-$middleware = new OidcAuthenticationMiddleware($config);
-// Add to your PSR-15 pipeline on the routes you want to protect.
-```
-
-Unauthenticated visitors are sent to the IdP and returned to the page they
-requested. The request continues once authenticated; on failure it responds
-`400` (IdP returned an error) or `401` (authentication failed).
-
-### Standalone (no middleware)
-
-The service exposes two styles, both first-class — pick the one that fits your app.
-
-**Legacy / traditional scripts** — the service drives the redirect itself with
-`header()` + `exit`, and returns only once the user is authenticated. Best for older
-codebases that don't work with request/response objects:
-
-```php
-use Guild\Access\Authentication\OIDC\OidcAuthenticationService;
-
-$auth = new OidcAuthenticationService($config);
-$auth->requireAuthentication();   // redirects+exits as needed; returns once authenticated
-
-$username = $auth->getUserInfo('username');
-```
-
-**Modern / response-returning** — `guard()` never exits. It returns a PSR-7
-`ResponseInterface` you emit yourself (to the IdP on the first leg, or back to the
-original URL after login), or `null` when the user may proceed:
-
-```php
-$auth = new OidcAuthenticationService($config);
-
-if ($response = $auth->guard($request)) {
-    // emit $response with your framework / SapiEmitter, then stop
-    return $response;
-}
-
-$username = $auth->getUserInfo('username');
-```
-
-`guard()` accepts an optional `ServerRequestInterface`; omit it and the current PHP
-globals are used.
-
-### Logout
-
-```php
-// Legacy: redirects and exits.
-$auth->logout('/goodbye');
-
-// Modern: returns the redirect response for you to emit.
-$response = $auth->logoutResponse('/goodbye');
-```
-
-The logout target is a **local path** used as the landing when there's no IdP session to
-end; a non-local target is ignored in favor of `defaultReturnUrl`. See [Redirects](#redirects).
-
-## Sessions
-
-The service owns PHP session startup. When no session is already active it starts one
-with hardened cookie flags — `HttpOnly`, `SameSite=Lax`, and `Secure` (IU serves over
-HTTPS only, so the session cookie is never sent over plaintext). On a successful login the
-session ID is regenerated to prevent session fixation. If your application starts its own
-session first, the library uses it as-is and does not override your cookie settings —
-configure `HttpOnly`/`Secure`/`SameSite` yourself in that case.
-
-## Logging
-
-`OidcAuthenticationService` and `OidcAuthenticationMiddleware` accept an optional PSR-3
-`LoggerInterface` as their second constructor argument. When supplied, provider errors and
-authentication failures are logged (IdP `error`/`error_description` detail is logged rather
-than returned to the browser). Without a logger, nothing is logged.
-
-```php
-$auth = new OidcAuthenticationService($config, $logger);
-$middleware = new OidcAuthenticationMiddleware($config, $logger);
-```
-
-## API
-
-```php
-// Modern (exit-free, PSR-15-friendly) — return the response, or null to proceed:
-guard(?ServerRequestInterface $request = null): ?ResponseInterface
-logoutResponse(?string $redirectUrl = null): ResponseInterface
-
-// Legacy (self-emitting; header()+exit) — for traditional scripts:
-requireAuthentication(?ServerRequestInterface $request = null): void
-logout(?string $redirectUrl = null): never
-
-isAuthenticated(): bool                       // is there a current login?
-getUserInfo(?string $attribute = null): mixed // a user claim, or all claims; null if not authenticated
-```
-
-> **Note on sessions + emitters:** the library uses native PHP sessions, so the session
-> cookie is sent through PHP's own `session_start()` machinery rather than the returned
-> PSR-7 response. This is fine in a normal SAPI setup; just don't flush output before the
-> response is emitted.
-
-## Errors
-
-| Exception | When |
-|-----------|------|
-| `OidcConfigurationException` | Invalid configuration (at construction). |
-| `OidcProviderErrorException` | The IdP returned an error (e.g. consent denied). |
-| `OidcAuthenticationServiceException` | Authentication failed. |
-
-These are under the `Guild\Access\Authentication\OIDC\Exception` namespace
-(`OidcProviderErrorException` extends `OidcAuthenticationServiceException`). In addition,
-`Jumbojett\OpenIDConnectClientException` may surface from the guard/logout methods on a
-token or JWT validation failure. The middleware maps `OidcProviderErrorException` to `400`
-and both `OidcAuthenticationServiceException` and `Jumbojett\OpenIDConnectClientException`
-to `401`; if you call `guard()`/`logoutResponse()` directly, catch them yourself.
+The [docs index](docs/index.md) lists every guide and concept page.

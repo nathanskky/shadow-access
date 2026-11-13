@@ -16,6 +16,17 @@ use Psr\Http\Message\ServerRequestInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
+/**
+ * Signs users in with IU Login and keeps the sign-in in the PHP session.
+ *
+ * guard() and logoutResponse() return PSR-7 responses. requireAuthentication()
+ * and logout() send the response themselves and exit, for plain PHP scripts.
+ *
+ * The session keys `guild_oidc_return_to`, `guild_oidc_user_info`,
+ * `guild_oidc_authenticated_until` and `guild_oidc_id_token` are a contract:
+ * renaming one breaks the sessions of users already signed in to a deployed app,
+ * and the tests assert them.
+ */
 final readonly class OidcAuthenticationService
 {
     private CapturingOidcClient $client;

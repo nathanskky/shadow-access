@@ -15,6 +15,13 @@ use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\LoggerInterface;
 
+/**
+ * PSR-15 middleware that requires IU Login sign-in. It answers a provider error with
+ * 400 and a failed sign-in with 401, and rethrows any other exception.
+ *
+ * The route at the configured redirect URI must pass through it, because it
+ * finishes sign-in there.
+ */
 final readonly class OidcAuthenticationMiddleware implements MiddlewareInterface
 {
     public OidcAuthenticationService $authenticationService;

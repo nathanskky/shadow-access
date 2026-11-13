@@ -6,26 +6,34 @@ namespace Guild\Access\Authentication\OIDC;
 
 use Guild\Access\Authentication\OIDC\Exception\OidcConfigurationException;
 
+/**
+ * The settings for signing in with IU Login. Construct it with named arguments.
+ */
 final readonly class OidcConfiguration
 {
     private const CODE_CHALLENGE_METHODS = ['S256', 'plain', ''];
 
     /**
-     * @param string[] $scopes Additional OIDC scopes; `openid` is always included.
+     * @param string $providerUrl Base URL of the OIDC provider, such as `https://idp.login.iu.edu`.
+     * @param string $clientId Your registered client ID.
+     * @param string $clientSecret Your registered client secret.
+     * @param string $redirectUri Your registered redirect URI, an `https` URL with a host. Empty means
+     *     derive it from the current request.
+     * @param string[] $scopes Scopes to request in addition to `openid`, which is always included.
+     * @param string $codeChallengeMethod PKCE method: `'S256'`, `'plain'`, or `''` to turn PKCE off.
+     * @param string $defaultReturnUrl Where users land after sign-in or sign-out when no usable target
+     *     exists. A local path starting with `/`.
+     *
+     * @throws OidcConfigurationException if a required value is empty, `$redirectUri` isn't an `https` URL
+     *     with a host, `$codeChallengeMethod` isn't allowed, or `$defaultReturnUrl` isn't a local path
      */
     public function __construct(
-        // Identity & endpoint — the essentials
         public string $providerUrl,
         public string $clientId,
         public string $clientSecret,
-        /** OIDC redirect_uri. Empty string = let the client auto-derive it from the request. */
         public string $redirectUri = '',
         public array $scopes = [],
-
-        // Wrapper behavior
-        /** PKCE method: 'S256', 'plain', or '' to disable. */
         public string $codeChallengeMethod = 'S256',
-        /** Fallback landing after login/logout; must be a local path beginning with '/'. */
         public string $defaultReturnUrl = '/',
     ) {
         if (trim($providerUrl) === '') {
